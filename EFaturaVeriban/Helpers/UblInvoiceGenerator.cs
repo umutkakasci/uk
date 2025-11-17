@@ -163,7 +163,7 @@ namespace EFaturaVeriban.Helpers
             writer.WriteStartElement("SignatoryParty", CacNamespace);
 
             writer.WriteStartElement("PartyIdentification", CacNamespace);
-            writer.WriteElementString("ID", CbcNamespace, invoice.SignatureVKN ?? invoice.Supplier.VKN, new XmlWriterSettings().ToString(), "schemeID", "VKN");
+            WriteIdWithScheme(writer, invoice.SignatureVKN ?? invoice.Supplier.VKN, "VKN");
             writer.WriteEndElement();
 
             writer.WriteStartElement("PartyName", CacNamespace);
@@ -284,16 +284,18 @@ namespace EFaturaVeriban.Helpers
             writer.WriteStartElement("TaxTotal", CacNamespace);
             WriteAmount(writer, "TaxAmount", invoice.MonetaryTotal.TaxInclusiveAmount - invoice.MonetaryTotal.TaxExclusiveAmount, invoice.DocumentCurrencyCode.ToString());
 
-            // Group by tax type and rate
+            // Group by tax type, rate, and exemption info
             var taxGroups = invoice.InvoiceLines
                 .SelectMany(l => l.TaxTotals.SelectMany(t => t.TaxSubtotals))
-                .GroupBy(t => new { t.TaxType, t.TaxPercent })
+                .GroupBy(t => new { t.TaxType, t.TaxPercent, t.TaxExemptionReason, t.TaxExemptionReasonCode })
                 .Select(g => new
                 {
                     TaxType = g.Key.TaxType,
                     TaxPercent = g.Key.TaxPercent,
                     TaxableAmount = g.Sum(t => t.TaxableAmount),
-                    TaxAmount = g.Sum(t => t.TaxAmount)
+                    TaxAmount = g.Sum(t => t.TaxAmount),
+                    TaxExemptionReason = g.Key.TaxExemptionReason,
+                    TaxExemptionReasonCode = g.Key.TaxExemptionReasonCode
                 });
 
             foreach (var taxGroup in taxGroups)
@@ -301,9 +303,26 @@ namespace EFaturaVeriban.Helpers
                 writer.WriteStartElement("TaxSubtotal", CacNamespace);
                 WriteAmount(writer, "TaxableAmount", taxGroup.TaxableAmount, invoice.DocumentCurrencyCode.ToString());
                 WriteAmount(writer, "TaxAmount", taxGroup.TaxAmount, invoice.DocumentCurrencyCode.ToString());
-                writer.WriteElementString("Percent", CbcNamespace, taxGroup.TaxPercent.ToString("0.##", CultureInfo.InvariantCulture));
+
+                // Percent yazılırken %0 ise ve muafiyet varsa yazma
+                if (taxGroup.TaxPercent > 0 || string.IsNullOrWhiteSpace(taxGroup.TaxExemptionReason))
+                {
+                    writer.WriteElementString("Percent", CbcNamespace, taxGroup.TaxPercent.ToString("0.##", CultureInfo.InvariantCulture));
+                }
 
                 writer.WriteStartElement("TaxCategory", CacNamespace);
+
+                // Vergi muafiyeti varsa önce muafiyet bilgilerini yaz
+                if (!string.IsNullOrWhiteSpace(taxGroup.TaxExemptionReasonCode))
+                {
+                    writer.WriteElementString("TaxExemptionReasonCode", CbcNamespace, taxGroup.TaxExemptionReasonCode);
+                }
+
+                if (!string.IsNullOrWhiteSpace(taxGroup.TaxExemptionReason))
+                {
+                    writer.WriteElementString("TaxExemptionReason", CbcNamespace, taxGroup.TaxExemptionReason);
+                }
+
                 writer.WriteStartElement("TaxScheme", CacNamespace);
                 writer.WriteElementString("Name", CbcNamespace, taxGroup.TaxType.ToString());
                 writer.WriteElementString("TaxTypeCode", CbcNamespace, ((int)taxGroup.TaxType).ToString("D4"));
@@ -368,9 +387,26 @@ namespace EFaturaVeriban.Helpers
                         writer.WriteStartElement("TaxSubtotal", CacNamespace);
                         WriteAmount(writer, "TaxableAmount", taxSubtotal.TaxableAmount, "TRY");
                         WriteAmount(writer, "TaxAmount", taxSubtotal.TaxAmount, "TRY");
-                        writer.WriteElementString("Percent", CbcNamespace, taxSubtotal.TaxPercent.ToString("0.##", CultureInfo.InvariantCulture));
+
+                        // Percent yazılırken %0 ise ve muafiyet varsa yazma
+                        if (taxSubtotal.TaxPercent > 0 || string.IsNullOrWhiteSpace(taxSubtotal.TaxExemptionReason))
+                        {
+                            writer.WriteElementString("Percent", CbcNamespace, taxSubtotal.TaxPercent.ToString("0.##", CultureInfo.InvariantCulture));
+                        }
 
                         writer.WriteStartElement("TaxCategory", CacNamespace);
+
+                        // Vergi muafiyeti varsa önce muafiyet bilgilerini yaz
+                        if (!string.IsNullOrWhiteSpace(taxSubtotal.TaxExemptionReasonCode))
+                        {
+                            writer.WriteElementString("TaxExemptionReasonCode", CbcNamespace, taxSubtotal.TaxExemptionReasonCode);
+                        }
+
+                        if (!string.IsNullOrWhiteSpace(taxSubtotal.TaxExemptionReason))
+                        {
+                            writer.WriteElementString("TaxExemptionReason", CbcNamespace, taxSubtotal.TaxExemptionReason);
+                        }
+
                         writer.WriteStartElement("TaxScheme", CacNamespace);
                         writer.WriteElementString("Name", CbcNamespace, taxSubtotal.TaxType.ToString());
                         writer.WriteElementString("TaxTypeCode", CbcNamespace, ((int)taxSubtotal.TaxType).ToString("D4"));
